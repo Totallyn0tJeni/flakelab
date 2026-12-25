@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -47,9 +49,19 @@ def run_pytest(*args: str, env: dict[str, str] | None = None) -> bool:
 
 
 def rerun(test: str, times: int = RERUNS) -> list[bool]:
-    """Run one test `times` times, each in its own process, a few at a time."""
+    """Run one test `times` times, each in its own process, a few at a time.
+
+    Each run starts after a random wait of up to a second. Runs take about the
+    same time, so without it they start at the same point in each second, and
+    time-same-second, which fails only near a second boundary, can pass all 40.
+    """
+
+    def run_after_random_wait(_: int) -> bool:
+        time.sleep(random.random())
+        return run_pytest(test)
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(lambda _: run_pytest(test), range(times)))
+        return list(pool.map(run_after_random_wait, range(times)))
 
 
 def test_every_manifest_test_exists() -> None:

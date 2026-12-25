@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import subprocess
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +19,9 @@ from typing import Literal
 from flakelab.engine.stats import FailureRate, failure_rate
 from flakelab.runner.process import FAILING, PASSING, RunRequest, RunResult, run_once
 from flakelab.store.db import Store, timestamp
+
+MAX_START_DELAY_S = 1.0
+"""Longest random wait before a run starts. One second covers every phase of the clock."""
 
 Behaviour = Literal["flaky", "always-fails", "never-failed", "no-result"]
 """What the baseline says about a test, before any cause is looked for.
@@ -110,6 +114,10 @@ def run_baseline(
         session_id, "baseline", {"suite": list(config.suite), "env": dict(config.env)}
     )
     log_dir = store.log_dir(session_id)
+    # Each run waits a random fraction of a second before it starts. Runs of
+    # one test tend to take the same time, so without this they start at the
+    # same point in each second, and a test that only fails near a second
+    # boundary can pass every time. The delays come from the session seed too.
     requests = [
         RunRequest(
             repo=config.repo,
@@ -122,12 +130,13 @@ def run_baseline(
         )
         for index in range(1, config.runs + 1)
     ]
+    delays = [rng.random() * MAX_START_DELAY_S for _ in requests]
 
     results: list[RunResult] = []
     status = "aborted"
     try:
         with ThreadPoolExecutor(max_workers=config.jobs) as pool:
-            futures = [pool.submit(_timed_run, request) for request in requests]
+            futures = [pool.submit(_timed_run, r, d) for r, d in zip(requests, delays, strict=True)]
             try:
                 for future in as_completed(futures):
                     started_at, result = future.result()
@@ -160,7 +169,8 @@ def run_baseline(
     )
 
 
-def _timed_run(request: RunRequest) -> tuple[str, RunResult]:
+def _timed_run(request: RunRequest, delay_s: float) -> tuple[str, RunResult]:
+    time.sleep(delay_s)
     started_at = timestamp()
     return started_at, run_once(request)
 
