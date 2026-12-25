@@ -5,8 +5,9 @@ under controlled conditions (test order, clock, random seeds, CPU load,
 network), works out which condition changes the outcome, and prints the
 shortest command that reproduces the failure.
 
-> **Status: early development.** Flakelab can currently measure how often a
-> test fails. Working out the cause comes next. See the roadmap below.
+> **Status: early development.** Flakelab can measure how often a test fails
+> and tell whether test order is the cause. The other causes come next. See the
+> roadmap below.
 
 ## Usage
 
@@ -37,6 +38,32 @@ options:
 | `--jobs N` | Runs to execute at once (default 1; more is faster but adds load) |
 | `--timeout S` | Kill a run after this many seconds (default 300) |
 | `--seed N` | Replay the per-run hash seeds of an earlier session |
+| `--order` | With `--suite`: also run the test alone and say whether test order changes the outcome |
+
+### Is it test order?
+
+```bash
+flakelab diagnose zoo/order_victim/test_ov_b_victim.py::test_registry_starts_empty \
+    --suite zoo/order_victim --order --runs 10
+```
+
+With `--order`, Flakelab runs the test the same number of times inside the
+suite and on its own, and compares the two failure rates with Fisher's exact
+test. Run number *i* of both sides gets the same hash seed and start delay, so
+the only difference between them is which tests ran first. The verdict is one
+of:
+
+| Verdict | Meaning |
+| --- | --- |
+| Order-dependent (victim) | Fails more often after other tests run. One of them leaves something behind. |
+| Order-dependent (brittle) | Fails more often alone. It relies on an earlier test to set something up. |
+| No order effect | Any difference is small enough to be luck. |
+| Too few runs | Even a complete split could be luck. Use `--runs 10` or more. |
+
+A difference only counts when luck would produce it less than once in 1,000
+tries, because a wrong "order-dependent" verdict sends you hunting for a test
+that is not to blame. For a victim or brittle test, Flakelab lists the tests
+that ran before it. Finding which one is responsible is the next phase.
 
 Results and logs are stored in `.flakelab/` inside your project, which ignores
 itself in git.
@@ -84,7 +111,7 @@ that breaks the runner shows up as a wrong answer on a known case.
 | --- | --- | --- |
 | 0 | Foundation, CI and the flaky zoo | Done |
 | 1 | Runner and baseline failure rate | Done |
-| 2 | Perturbation experiments and verdicts | Next |
+| 2 | Perturbation experiments and verdicts | In progress: test order done |
 | 3 | Polluter search with delta debugging | Planned |
 | 4 | Report viewer | Planned |
 | 5 | Evaluation on real projects, GitHub Action | Planned |

@@ -33,3 +33,5 @@ Flakelab's ground truth: a diagnosis is correct when it matches
   the reason the manifest gives.
 - `tests/test_baseline_on_zoo.py` checks Flakelab against the zoo: for every
   case, the baseline must report what the manifest's `baseline` entry says.
+- `tests/test_order_on_zoo.py` checks the order experiment: every case with an
+  `order` entry must get that verdict. Order-dependent cases must have one.
