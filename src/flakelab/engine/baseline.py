@@ -89,15 +89,17 @@ def normalize_target(target: str) -> str:
     return path.replace("\\", "/") + separator + rest
 
 
-def run_baseline(
-    config: BaselineConfig,
-    store: Store,
-    on_result: Callable[[RunResult], None] | None = None,
-) -> BaselineSummary:
-    # One seeded generator produces every run's hash seed, so the whole session
-    # can be replayed from the session seed alone.
-    rng = random.Random(config.seed)
-    session_id = store.create_session(
+@dataclass(frozen=True)
+class PlannedRun:
+    arm: str
+    """Which side of the experiment the run belongs to, e.g. "baseline" or "alone"."""
+    request: RunRequest
+    delay_s: float
+    """How long to wait before starting. See ``plan_runs``."""
+
+
+def start_session(config: BaselineConfig, store: Store) -> int:
+    return store.create_session(
         repo=config.repo,
         target=config.target,
         seed=config.seed,
@@ -110,39 +112,73 @@ def run_baseline(
         },
         commit_sha=_commit_sha(config.repo),
     )
-    experiment_id = store.create_experiment(
-        session_id, "baseline", {"suite": list(config.suite), "env": dict(config.env)}
-    )
-    log_dir = store.log_dir(session_id)
-    # Each run waits a random fraction of a second before it starts. Runs of
-    # one test tend to take the same time, so without this they start at the
-    # same point in each second, and a test that only fails near a second
-    # boundary can pass every time. The delays come from the session seed too.
-    requests = [
-        RunRequest(
-            repo=config.repo,
-            target=config.target,
-            pytest_args=config.suite or (config.target,),
-            log_path=log_dir / f"run-{index:04d}.log",
-            hash_seed=rng.randrange(1, 2**32),
-            timeout_s=config.timeout_s,
-            extra_env=config.env,
-        )
-        for index in range(1, config.runs + 1)
-    ]
-    delays = [rng.random() * MAX_START_DELAY_S for _ in requests]
 
-    results: list[RunResult] = []
+
+def plan_runs(
+    config: BaselineConfig, log_dir: Path, arms: Mapping[str, tuple[str, ...]]
+) -> list[PlannedRun]:
+    """Plan ``config.runs`` runs for each arm. ``arms`` maps a name to pytest's arguments.
+
+    One generator seeded with the session seed produces every hash seed and
+    start delay, so a whole session can be replayed from that one number.
+
+    Run number ``i`` of every arm gets the same hash seed and the same start
+    delay. Then the arms differ only in what the experiment changes, and a
+    difference in failure rate cannot come from luck in those two.
+
+    Each run waits a random fraction of a second before it starts. Runs of one
+    test tend to take the same time, so without this they start at the same
+    point in each second, and a test that only fails near a second boundary
+    can pass every time.
+
+    The runs of different arms alternate, so a machine that slows down part way
+    through a session affects every arm alike.
+    """
+    rng = random.Random(config.seed)
+    seeds = [rng.randrange(1, 2**32) for _ in range(config.runs)]
+    delays = [rng.random() * MAX_START_DELAY_S for _ in range(config.runs)]
+    planned: list[PlannedRun] = []
+    for index in range(config.runs):
+        for arm, pytest_args in arms.items():
+            prefix = "run" if len(arms) == 1 else f"{arm}"
+            planned.append(
+                PlannedRun(
+                    arm=arm,
+                    request=RunRequest(
+                        repo=config.repo,
+                        target=config.target,
+                        pytest_args=pytest_args,
+                        log_path=log_dir / f"{prefix}-{index + 1:04d}.log",
+                        hash_seed=seeds[index],
+                        timeout_s=config.timeout_s,
+                        extra_env=config.env,
+                    ),
+                    delay_s=delays[index],
+                )
+            )
+    return planned
+
+
+def execute(
+    store: Store,
+    experiment_id: int,
+    planned: list[PlannedRun],
+    jobs: int,
+    on_result: Callable[[RunResult], None] | None = None,
+) -> dict[str, list[RunResult]]:
+    """Run every planned run, record each one, and return the results by arm."""
+    results: dict[str, list[RunResult]] = {run.arm: [] for run in planned}
     status = "aborted"
     try:
-        with ThreadPoolExecutor(max_workers=config.jobs) as pool:
-            futures = [pool.submit(_timed_run, r, d) for r, d in zip(requests, delays, strict=True)]
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = {pool.submit(_timed_run, run.request, run.delay_s): run for run in planned}
             try:
                 for future in as_completed(futures):
+                    arm = futures[future].arm
                     started_at, result = future.result()
                     # Only this thread touches the database.
-                    store.record_run(experiment_id, "baseline", result, started_at)
-                    results.append(result)
+                    store.record_run(experiment_id, arm, result, started_at)
+                    results[arm].append(result)
                     if on_result is not None:
                         on_result(result)
             except BaseException:
@@ -152,9 +188,13 @@ def run_baseline(
         status = "finished"
     finally:
         store.finish_experiment(experiment_id, status)
-        store.finish_session(session_id, status)
+    return results
 
-    counts = store.outcome_counts(experiment_id)
+
+def summarise(
+    store: Store, session_id: int, experiment_id: int, arm: str, results: list[RunResult]
+) -> BaselineSummary:
+    counts = store.outcome_counts(experiment_id, arm)
     failures = sum(n for outcome, n in counts.items() if outcome in FAILING)
     passes = sum(n for outcome, n in counts.items() if outcome in PASSING)
     messages = Counter(r.message for r in results if r.outcome in FAILING and r.message)
@@ -167,6 +207,28 @@ def run_baseline(
         top_failure_message=messages.most_common(1)[0][0] if messages else None,
         problem=problems[0] if problems else None,
     )
+
+
+def run_baseline(
+    config: BaselineConfig,
+    store: Store,
+    on_result: Callable[[RunResult], None] | None = None,
+) -> BaselineSummary:
+    """Run the test ``config.runs`` times with nothing changed, alone or inside the suite."""
+    session_id = start_session(config, store)
+    status = "aborted"
+    try:
+        experiment_id = store.create_experiment(
+            session_id, "baseline", {"suite": list(config.suite), "env": dict(config.env)}
+        )
+        planned = plan_runs(
+            config, store.log_dir(session_id), {"baseline": config.suite or (config.target,)}
+        )
+        results = execute(store, experiment_id, planned, config.jobs, on_result)
+        status = "finished"
+    finally:
+        store.finish_session(session_id, status)
+    return summarise(store, session_id, experiment_id, "baseline", results["baseline"])
 
 
 def _timed_run(request: RunRequest, delay_s: float) -> tuple[str, RunResult]:

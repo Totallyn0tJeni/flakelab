@@ -144,11 +144,19 @@ class Store:
             "SELECT * FROM runs WHERE experiment_id = ? ORDER BY id", (experiment_id,)
         ).fetchall()
 
-    def outcome_counts(self, experiment_id: int) -> Counter[str]:
-        rows = self._db.execute(
-            "SELECT outcome, COUNT(*) AS n FROM runs WHERE experiment_id = ? GROUP BY outcome",
-            (experiment_id,),
-        ).fetchall()
+    def outcome_counts(self, experiment_id: int, arm: str | None = None) -> Counter[str]:
+        """How many runs ended in each outcome, for the whole experiment or one arm."""
+        if arm is None:
+            rows = self._db.execute(
+                "SELECT outcome, COUNT(*) AS n FROM runs WHERE experiment_id = ? GROUP BY outcome",
+                (experiment_id,),
+            ).fetchall()
+        else:
+            rows = self._db.execute(
+                "SELECT outcome, COUNT(*) AS n FROM runs WHERE experiment_id = ? AND arm = ?"
+                " GROUP BY outcome",
+                (experiment_id, arm),
+            ).fetchall()
         return Counter({row["outcome"]: row["n"] for row in rows})
 
     def order(self, order_hash: str) -> list[str]:
