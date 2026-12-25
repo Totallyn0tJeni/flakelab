@@ -74,6 +74,9 @@ mypy                    # type checking
 
 A plain `pytest` never collects `zoo/` directly, because those tests fail on
 purpose. `tests/test_zoo_is_flaky.py` runs them in separate processes instead.
+`tests/test_baseline_on_zoo.py` then runs Flakelab's baseline on every zoo
+case and checks that it reports what `zoo/manifest.json` expects, so a change
+that breaks the runner shows up as a wrong answer on a known case.
 
 ## Roadmap
 
