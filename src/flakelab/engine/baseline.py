@@ -9,14 +9,26 @@ from __future__ import annotations
 import random
 import subprocess
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from flakelab.engine.stats import FailureRate, failure_rate
 from flakelab.runner.process import FAILING, PASSING, RunRequest, RunResult, run_once
 from flakelab.store.db import Store, timestamp
+
+Behaviour = Literal["flaky", "always-fails", "never-failed", "no-result"]
+"""What the baseline says about a test, before any cause is looked for.
+
+* ``flaky``: it both passed and failed under the same conditions.
+* ``always-fails``: it failed every run. That is a consistent failure (a real
+  bug, or a test that depends on something missing), not flakiness.
+* ``never-failed``: it passed every run. This is not proof that it is stable;
+  the failure rate's upper bound says how flaky it could still be.
+* ``no-result``: no run produced a pass or a fail, usually a wrong test id.
+"""
 
 
 @dataclass(frozen=True)
@@ -29,6 +41,8 @@ class BaselineConfig:
     jobs: int
     timeout_s: float
     seed: int
+    env: Mapping[str, str] = field(default_factory=dict)
+    """Extra environment variables for every run, such as ``TZ``."""
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,16 @@ class BaselineSummary:
     def excluded(self) -> int:
         return sum(self.counts.values()) - self.failures - self.passes
 
+    @property
+    def behaviour(self) -> Behaviour:
+        if self.rate is None:
+            return "no-result"
+        if self.rate.failures == 0:
+            return "never-failed"
+        if self.rate.failures == self.rate.total:
+            return "always-fails"
+        return "flaky"
+
 
 def normalize_target(target: str) -> str:
     """Use forward slashes in the file part, as pytest does on every platform."""
@@ -78,10 +102,13 @@ def run_baseline(
             "jobs": config.jobs,
             "timeout_s": config.timeout_s,
             "suite": list(config.suite),
+            "env": dict(config.env),
         },
         commit_sha=_commit_sha(config.repo),
     )
-    experiment_id = store.create_experiment(session_id, "baseline", {"suite": list(config.suite)})
+    experiment_id = store.create_experiment(
+        session_id, "baseline", {"suite": list(config.suite), "env": dict(config.env)}
+    )
     log_dir = store.log_dir(session_id)
     requests = [
         RunRequest(
@@ -91,6 +118,7 @@ def run_baseline(
             log_path=log_dir / f"run-{index:04d}.log",
             hash_seed=rng.randrange(1, 2**32),
             timeout_s=config.timeout_s,
+            extra_env=config.env,
         )
         for index in range(1, config.runs + 1)
     ]

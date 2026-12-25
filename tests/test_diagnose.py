@@ -1,4 +1,9 @@
-"""End-to-end tests of `flakelab diagnose` against the flaky zoo."""
+"""End-to-end tests of `flakelab diagnose` against the flaky zoo.
+
+The check that the baseline gets every zoo case right is in
+`tests/test_baseline_on_zoo.py`. These tests cover the rest: what is stored,
+replaying a seed, and the command line.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +16,6 @@ from typer.testing import CliRunner
 
 from flakelab.cli import app
 from flakelab.engine.baseline import BaselineConfig, normalize_target, run_baseline
-from flakelab.engine.stats import wilson_interval
 from flakelab.store.db import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,24 +44,6 @@ def store(tmp_path: Path) -> Store:
     return Store(tmp_path / "data")
 
 
-@pytest.mark.parametrize(
-    ("case_id", "built_in_rate"),
-    [
-        ("network-fetch-status", 0.25),  # DROP_RATE in zoo/network/flaky_service.py
-        ("random-sample-mean", 0.255),  # P(|mean of 30 uniforms - 0.5| >= 0.06)
-    ],
-)
-def test_measured_rate_matches_the_rate_built_into_the_zoo(
-    store: Store, case_id: str, built_in_rate: float
-) -> None:
-    summary = run_baseline(baseline(store, case_id, runs=60), store)
-    assert summary.rate is not None and summary.rate.total == 60
-    # A 99.9% interval, so this check itself fails about once in 1000 runs
-    # rather than once in 20.
-    low, high = wilson_interval(summary.failures, 60, confidence=0.999)
-    assert low <= built_in_rate <= high
-
-
 def test_victim_fails_every_time_inside_its_suite(store: Store) -> None:
     summary = run_baseline(baseline(store, "order-victim", 4, suite=("zoo/order_victim",)), store)
     assert (summary.failures, summary.passes) == (4, 0)
@@ -69,11 +55,6 @@ def test_victim_fails_every_time_inside_its_suite(store: Store) -> None:
         CASES["order-victim"]["polluters"][0],
         CASES["order-victim"]["test"],
     ]
-
-
-def test_victim_passes_every_time_alone(store: Store) -> None:
-    summary = run_baseline(baseline(store, "order-victim", 4), store)
-    assert (summary.failures, summary.passes) == (0, 4)
 
 
 def test_same_seed_replays_the_same_hash_seeds(store: Store) -> None:
@@ -91,6 +72,22 @@ def test_session_is_marked_finished(store: Store) -> None:
     session = store.session(summary.session_id)
     assert session["status"] == "finished"
     assert json.loads(session["config_json"])["runs"] == 2
+
+
+def test_extra_environment_is_stored_with_the_session(store: Store) -> None:
+    config = BaselineConfig(
+        repo=ROOT,
+        target=CASES["stable-pass"]["test"],
+        suite=(),
+        runs=2,
+        jobs=2,
+        timeout_s=120,
+        seed=1,
+        env={"FLAKELAB_TEST_MARKER": "on"},
+    )
+    summary = run_baseline(config, store)
+    session = store.session(summary.session_id)
+    assert json.loads(session["config_json"])["env"] == {"FLAKELAB_TEST_MARKER": "on"}
 
 
 def test_windows_style_paths_are_normalised() -> None:

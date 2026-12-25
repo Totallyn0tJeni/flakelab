@@ -134,12 +134,12 @@ def _report(summary: BaselineSummary, runs: int, saved_in: Path) -> None:
         console.print(f"{summary.excluded} runs were excluded (skipped, or the test did not run).")
     console.print()
 
-    if rate.failures == 0:
+    if summary.behaviour == "never-failed":
         console.print(
             f"[green]Never failed.[/green] This does not prove the test is stable: "
             f"a true failure rate of up to {rate.high:.1%} would still fit these results."
         )
-    elif rate.failures == rate.total:
+    elif summary.behaviour == "always-fails":
         console.print(
             "[red]Failed every time.[/red] Under these conditions this is a consistent "
             "failure, not flakiness."
