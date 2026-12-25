@@ -60,3 +60,37 @@ def wilson_interval(failures: int, total: int, confidence: float = 0.95) -> tupl
 def failure_rate(failures: int, total: int, confidence: float = 0.95) -> FailureRate:
     low, high = wilson_interval(failures, total, confidence)
     return FailureRate(failures=failures, total=total, low=low, high=high, confidence=confidence)
+
+
+def fisher_exact(failures_a: int, total_a: int, failures_b: int, total_b: int) -> float:
+    """Two-sided p-value of Fisher's exact test for two failure rates.
+
+    The question it answers: if both groups of runs had the same true failure
+    rate, how likely is a split at least as uneven as the one we saw? A small
+    value means the difference is unlikely to be luck.
+
+    It is "exact" because it counts every possible split instead of using an
+    approximation, so it stays correct with the small numbers of runs that
+    Flakelab works with. It only needs ``math.comb``.
+    """
+    for failures, total in ((failures_a, total_a), (failures_b, total_b)):
+        if total < 0 or not 0 <= failures <= total:
+            raise ValueError("failures must be between 0 and total")
+    all_failures = failures_a + failures_b
+    all_runs = total_a + total_b
+    if all_runs == 0:
+        return 1.0
+    ways = math.comb(all_runs, all_failures)
+
+    def probability(k: int) -> float:
+        # Chance that exactly k of all the failures fall in group a.
+        return math.comb(total_a, k) * math.comb(total_b, all_failures - k) / ways
+
+    observed = probability(failures_a)
+    low = max(0, all_failures - total_b)
+    high = min(total_a, all_failures)
+    # Every split no more likely than the one observed counts as "at least as
+    # uneven". The small tolerance stops floating-point rounding from leaving
+    # out a split that is exactly as likely.
+    p = sum(probability(k) for k in range(low, high + 1) if probability(k) <= observed * (1 + 1e-9))
+    return min(1.0, p)
