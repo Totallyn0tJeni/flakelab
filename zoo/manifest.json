@@ -1,57 +1,77 @@
 {
   "description": "Ground truth for the flaky zoo. Each case names one test and the reason it is (or is not) flaky.",
+  "baseline_description": "What Flakelab's baseline must report for each case. Each entry is one set of conditions: the test alone unless 'suite' is given, with any extra environment variables in 'env'. 'behaviour' is the expected result, and 'rate', where given, is the failure rate built into the test.",
   "cases": [
     {
       "id": "order-victim",
       "category": "order-dependent-victim",
       "test": "zoo/order_victim/test_ov_b_victim.py::test_registry_starts_empty",
-      "polluters": ["zoo/order_victim/test_ov_a_polluter.py::test_register_plugin"]
+      "polluters": ["zoo/order_victim/test_ov_a_polluter.py::test_register_plugin"],
+      "baseline": [
+        { "behaviour": "never-failed" },
+        { "suite": ["zoo/order_victim"], "behaviour": "always-fails" }
+      ]
     },
     {
       "id": "order-brittle",
       "category": "order-dependent-brittle",
       "test": "zoo/order_brittle/test_ob_b_brittle.py::test_locale_is_canadian",
-      "state_setters": ["zoo/order_brittle/test_ob_a_setter.py::test_configure_defaults"]
+      "state_setters": ["zoo/order_brittle/test_ob_a_setter.py::test_configure_defaults"],
+      "baseline": [
+        { "behaviour": "always-fails" },
+        { "suite": ["zoo/order_brittle"], "behaviour": "never-failed" }
+      ]
     },
     {
       "id": "time-same-second",
       "category": "time-dependent",
-      "test": "zoo/time_dependent/test_td_same_second.py::test_receipt_is_stamped_this_second"
+      "test": "zoo/time_dependent/test_td_same_second.py::test_receipt_is_stamped_this_second",
+      "baseline": [{ "behaviour": "flaky", "rate": 0.25 }]
     },
     {
       "id": "time-timezone",
       "category": "time-dependent",
-      "test": "zoo/time_dependent/test_td_timezone.py::test_report_hour_matches_utc"
+      "test": "zoo/time_dependent/test_td_timezone.py::test_report_hour_matches_utc",
+      "baseline": [
+        { "env": { "TZ": "UTC" }, "behaviour": "never-failed" },
+        { "env": { "TZ": "Asia/Tokyo" }, "behaviour": "always-fails" }
+      ]
     },
     {
       "id": "random-sample-mean",
       "category": "randomness",
-      "test": "zoo/randomness/test_rn_sample_mean.py::test_sample_mean_is_near_half"
+      "test": "zoo/randomness/test_rn_sample_mean.py::test_sample_mean_is_near_half",
+      "baseline": [{ "behaviour": "flaky", "rate": 0.255 }]
     },
     {
       "id": "random-hash-order",
       "category": "randomness",
-      "test": "zoo/randomness/test_rn_hash_order.py::test_first_tag_is_alpha"
+      "test": "zoo/randomness/test_rn_hash_order.py::test_first_tag_is_alpha",
+      "baseline": [{ "behaviour": "flaky" }]
     },
     {
       "id": "concurrency-wait-race",
       "category": "timing-concurrency",
-      "test": "zoo/concurrency/test_cc_wait_race.py::test_background_job_has_finished"
+      "test": "zoo/concurrency/test_cc_wait_race.py::test_background_job_has_finished",
+      "baseline": [{ "behaviour": "flaky" }]
     },
     {
       "id": "network-fetch-status",
       "category": "network",
-      "test": "zoo/network/test_nw_fetch_status.py::test_status_endpoint_replies_ok"
+      "test": "zoo/network/test_nw_fetch_status.py::test_status_endpoint_replies_ok",
+      "baseline": [{ "behaviour": "flaky", "rate": 0.25 }]
     },
     {
       "id": "stable-pass",
       "category": "not-flaky",
-      "test": "zoo/stable/test_st_controls.py::test_always_passes"
+      "test": "zoo/stable/test_st_controls.py::test_always_passes",
+      "baseline": [{ "behaviour": "never-failed" }]
     },
     {
       "id": "stable-fail",
       "category": "not-flaky",
-      "test": "zoo/stable/test_st_controls.py::test_always_fails"
+      "test": "zoo/stable/test_st_controls.py::test_always_fails",
+      "baseline": [{ "behaviour": "always-fails" }]
     }
   ]
 }

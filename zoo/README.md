@@ -22,3 +22,14 @@ Flakelab's ground truth: a diagnosis is correct when it matches
 2. No real internet access. Simulate external services locally.
 3. Give test files and helper modules names that are unique across the zoo.
 4. Add the case to `manifest.json` and a check to `tests/test_zoo_is_flaky.py`.
+5. Give the case a `baseline` entry in `manifest.json`: what Flakelab's
+   baseline must report for it (`flaky`, `always-fails` or `never-failed`),
+   under which conditions, and the built-in failure rate if the test has one.
+   `tests/test_baseline_on_zoo.py` fails for any case without one.
+
+## Two kinds of check
+
+- `tests/test_zoo_is_flaky.py` checks the zoo itself: each test is flaky for
+  the reason the manifest gives.
+- `tests/test_baseline_on_zoo.py` checks Flakelab against the zoo: for every
+  case, the baseline must report what the manifest's `baseline` entry says.
