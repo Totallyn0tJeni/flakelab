@@ -1,5 +1,6 @@
 {
   "description": "Ground truth for the flaky zoo. Each case names one test and the reason it is (or is not) flaky.",
+  "order_description": "What the order experiment must conclude for a case when it runs the test inside the given suite and alone.",
   "baseline_description": "What Flakelab's baseline must report for each case. Each entry is one set of conditions: the test alone unless 'suite' is given, with any extra environment variables in 'env'. 'behaviour' is the expected result, and 'rate', where given, is the failure rate built into the test.",
   "cases": [
     {
@@ -10,7 +11,8 @@
       "baseline": [
         { "behaviour": "never-failed" },
         { "suite": ["zoo/order_victim"], "behaviour": "always-fails" }
-      ]
+      ],
+      "order": [{ "suite": ["zoo/order_victim"], "verdict": "order-victim" }]
     },
     {
       "id": "order-brittle",
@@ -20,13 +22,15 @@
       "baseline": [
         { "behaviour": "always-fails" },
         { "suite": ["zoo/order_brittle"], "behaviour": "never-failed" }
-      ]
+      ],
+      "order": [{ "suite": ["zoo/order_brittle"], "verdict": "order-brittle" }]
     },
     {
       "id": "time-same-second",
       "category": "time-dependent",
       "test": "zoo/time_dependent/test_td_same_second.py::test_receipt_is_stamped_this_second",
-      "baseline": [{ "behaviour": "flaky", "rate": 0.25 }]
+      "baseline": [{ "behaviour": "flaky", "rate": 0.25 }],
+      "order": [{ "suite": ["zoo/time_dependent"], "verdict": "no-order-effect" }]
     },
     {
       "id": "time-timezone",
@@ -41,7 +45,8 @@
       "id": "random-sample-mean",
       "category": "randomness",
       "test": "zoo/randomness/test_rn_sample_mean.py::test_sample_mean_is_near_half",
-      "baseline": [{ "behaviour": "flaky", "rate": 0.255 }]
+      "baseline": [{ "behaviour": "flaky", "rate": 0.255 }],
+      "order": [{ "suite": ["zoo/randomness"], "verdict": "no-order-effect" }]
     },
     {
       "id": "random-hash-order",
@@ -65,7 +70,8 @@
       "id": "stable-pass",
       "category": "not-flaky",
       "test": "zoo/stable/test_st_controls.py::test_always_passes",
-      "baseline": [{ "behaviour": "never-failed" }]
+      "baseline": [{ "behaviour": "never-failed" }],
+      "order": [{ "suite": ["zoo/stable"], "verdict": "no-order-effect" }]
     },
     {
       "id": "stable-fail",

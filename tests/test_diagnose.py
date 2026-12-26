@@ -137,3 +137,50 @@ def test_cli_runs_inside_a_suite(tmp_path: Path) -> None:
     )
     assert code == 0
     assert "3 passed" in output
+
+
+def test_cli_order_check_names_a_victim_and_the_tests_before_it(tmp_path: Path) -> None:
+    case = CASES["order-victim"]
+    code, output = invoke(
+        tmp_path, case["test"], "-n", "10", "-j", "4", "--suite", "zoo/order_victim", "--order"
+    )
+    assert code == 0
+    assert "Order-dependent (victim)" in output
+    assert "1 test ran before it" in output
+    assert case["polluters"][0] in output
+
+
+def test_cli_order_check_finds_no_effect_on_a_stable_test(tmp_path: Path) -> None:
+    code, output = invoke(
+        tmp_path,
+        CASES["stable-pass"]["test"],
+        "-n",
+        "10",
+        "-j",
+        "4",
+        "--suite",
+        "zoo/stable",
+        "--order",
+    )
+    assert code == 0
+    assert "No order effect" in output
+
+
+def test_cli_order_check_says_when_there_are_too_few_runs(tmp_path: Path) -> None:
+    code, output = invoke(
+        tmp_path,
+        CASES["order-brittle"]["test"],
+        "-n",
+        "3",
+        "--suite",
+        "zoo/order_brittle",
+        "--order",
+    )
+    assert code == 0
+    assert "Too few runs" in output
+
+
+def test_cli_order_check_needs_a_suite(tmp_path: Path) -> None:
+    code, output = invoke(tmp_path, CASES["stable-pass"]["test"], "--order")
+    assert code == 2
+    assert "--order needs --suite" in output
